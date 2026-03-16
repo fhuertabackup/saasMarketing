@@ -1,0 +1,314 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceRole {
+  OWNER
+  MEMBER
+}
+
+enum SocialPlatform {
+  INSTAGRAM
+  TIKTOK
+  FACEBOOK
+}
+
+enum BoardColumnType {
+  IDEAS
+  MARKET_ANALYSIS
+  CAMPAIGN_GENERATION
+  PENDING_APPROVAL
+  APPROVED
+  READY_TO_PUBLISH
+  PUBLISHED
+  REJECTED
+}
+
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum PublishStatus {
+  DRAFT
+  READY_TO_PUBLISH
+  PUBLISHED
+  FAILED
+}
+
+model User {
+  id               String            @id @default(cuid())
+  email            String            @unique
+  name             String
+  passwordHash     String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  memberships      WorkspaceMember[]
+  approvals        Approval[]
+  jobExecutions    JobExecution[]
+  agentRuns        AgentRun[]
+}
+
+model Workspace {
+  id                 String                @id @default(cuid())
+  name               String
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  members            WorkspaceMember[]
+  competitorAccounts CompetitorAccount[]
+  boards             Board[]
+  campaigns          Campaign[]
+  trendSignals       TrendSignal[]
+  agentRuns          AgentRun[]
+  connectedAccounts  ConnectedSocialAccount[]
+}
+
+model WorkspaceMember {
+  id          String        @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        WorkspaceRole @default(MEMBER)
+  createdAt   DateTime      @default(now())
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+}
+
+model CompetitorAccount {
+  id          String         @id @default(cuid())
+  workspaceId String
+  name        String
+  platform    SocialPlatform
+  handle      String
+  url         String
+  category    String
+  isActive    Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  rawPosts    SocialPostRaw[]
+
+  @@index([workspaceId, platform])
+}
+
+model SocialPostRaw {
+  id                   String               @id @default(cuid())
+  workspaceId          String
+  competitorAccountId  String
+  sourceUrl            String
+  caption              String?
+  hashtags             String[]
+  contentType          String?
+  publishedAtVisible   String?
+  metricsVisible       Json?
+  rawPayload           Json
+  createdAt            DateTime             @default(now())
+  competitorAccount    CompetitorAccount    @relation(fields: [competitorAccountId], references: [id], onDelete: Cascade)
+  normalizedPost       SocialPostNormalized?
+  screenshotAssets     ScreenshotAsset[]
+
+  @@index([workspaceId, createdAt])
+}
+
+model SocialPostNormalized {
+  id                   String         @id @default(cuid())
+  workspaceId          String
+  rawPostId            String         @unique
+  category             String
+  productEntity        String?
+  offerEntity          String?
+  ctaEntity            String?
+  tone                 String?
+  format               String?
+  normalizedPayload    Json
+  createdAt            DateTime       @default(now())
+  rawPost              SocialPostRaw  @relation(fields: [rawPostId], references: [id], onDelete: Cascade)
+}
+
+model TrendSignal {
+  id              String     @id @default(cuid())
+  workspaceId     String
+  signalType      String
+  title           String
+  description     String
+  confidence      Float
+  evidencePayload Json
+  createdAt       DateTime   @default(now())
+  workspace       Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model Campaign {
+  id            String         @id @default(cuid())
+  workspaceId   String
+  title         String
+  objective     String
+  status        String
+  createdById   String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  ideas         CampaignIdea[]
+  drafts        ContentDraft[]
+  approvals     Approval[]
+  boardCards    BoardCard[]
+}
+
+model CampaignIdea {
+  id          String    @id @default(cuid())
+  campaignId  String
+  version     Int
+  title       String
+  summary     String
+  payload     Json
+  createdAt   DateTime  @default(now())
+  campaign    Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, version])
+}
+
+model ContentDraft {
+  id              String        @id @default(cuid())
+  campaignId      String
+  platform        SocialPlatform
+  copy            String
+  hashtags        String[]
+  visualSuggestion String?
+  calendarDate    DateTime?
+  publishStatus   PublishStatus @default(DRAFT)
+  createdAt       DateTime      @default(now())
+  campaign        Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  publishJobs     PublishJob[]
+}
+
+model Board {
+  id          String       @id @default(cuid())
+  workspaceId String
+  name        String
+  createdAt   DateTime     @default(now())
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  columns     BoardColumn[]
+}
+
+model BoardColumn {
+  id        String         @id @default(cuid())
+  boardId   String
+  type      BoardColumnType
+  title     String
+  position  Int
+  board     Board          @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  cards     BoardCard[]
+}
+
+model BoardCard {
+  id            String      @id @default(cuid())
+  boardId        String
+  columnId       String
+  campaignId     String?
+  title          String
+  cardType       String
+  payload        Json?
+  position       Int
+  createdAt      DateTime    @default(now())
+  board          Board        @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  column         BoardColumn  @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  campaign       Campaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  approvals      Approval[]
+}
+
+model Approval {
+  id            String            @id @default(cuid())
+  workspaceId   String
+  campaignId    String?
+  boardCardId   String?
+  reviewerId    String
+  decision      ApprovalDecision
+  comment       String?
+  createdAt     DateTime          @default(now())
+  campaign      Campaign?         @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  boardCard     BoardCard?        @relation(fields: [boardCardId], references: [id], onDelete: SetNull)
+  reviewer      User              @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+}
+
+model AgentRun {
+  id            String     @id @default(cuid())
+  workspaceId   String
+  initiatedById String?
+  runType       String
+  status        JobStatus
+  inputPayload  Json
+  outputPayload Json?
+  errorMessage  String?
+  createdAt     DateTime   @default(now())
+  finishedAt    DateTime?
+  workspace     Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  initiatedBy   User?      @relation(fields: [initiatedById], references: [id], onDelete: SetNull)
+}
+
+model JobExecution {
+  id            String     @id @default(cuid())
+  workspaceId   String
+  initiatedById String?
+  jobType       String
+  status        JobStatus
+  queueJobId    String?
+  payload       Json
+  resultPayload Json?
+  errorMessage  String?
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  createdAt     DateTime   @default(now())
+  initiatedBy   User?      @relation(fields: [initiatedById], references: [id], onDelete: SetNull)
+}
+
+model PublishJob {
+  id                    String        @id @default(cuid())
+  workspaceId           String
+  contentDraftId        String
+  connectedAccountId    String?
+  provider              SocialPlatform
+  status                JobStatus
+  payload               Json
+  providerResponse      Json?
+  errorMessage          String?
+  scheduledFor          DateTime?
+  createdAt             DateTime      @default(now())
+  contentDraft          ContentDraft  @relation(fields: [contentDraftId], references: [id], onDelete: Cascade)
+  connectedAccount      ConnectedSocialAccount? @relation(fields: [connectedAccountId], references: [id], onDelete: SetNull)
+}
+
+model ConnectedSocialAccount {
+  id             String         @id @default(cuid())
+  workspaceId    String
+  platform       SocialPlatform
+  handle         String
+  accountRef     String
+  accessTokenRef String?
+  isActive       Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  workspace      Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  publishJobs    PublishJob[]
+}
+
+model ScreenshotAsset {
+  id          String      @id @default(cuid())
+  rawPostId   String
+  path        String
+  mimeType    String
+  metadata    Json?
+  createdAt   DateTime    @default(now())
+  rawPost     SocialPostRaw @relation(fields: [rawPostId], references: [id], onDelete: Cascade)
+}
